@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kosan Tulip sukagalih</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 15px; background: #f9f9f9; }
+        .container { max-width: 1200px; margin: auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 15px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #6a1b9a; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: center; }
+        th { background: #f2e8ff; color: #6a1b9a; }
+        .kamar-a { background: #e8f5e9; }
+        .kamar-b { background: #fff3e0; }
+        .kamar-c { background: #e3f2fd; }
+        .status-lunas { color: green; font-weight: bold; }
+        .status-belum { color: orange; font-weight: bold; }
+        .status-telat { color: #d32f2f; font-weight: bold; background: #ffebee; }
+        button { padding: 6px 12px; margin: 2px; border: none; border-radius: 4px; cursor: pointer; font-size: 0.9em; }
+        .btn-hapus { background: #d32f2f; color: white; }
+        .btn-hapus:hover { background: #b71c1c; }
+        #logoutBtn { background: #d32f2f; float: right; padding: 10px 18px; }
+        #loginPage, #homePage { display: none; }
+        .active { display: block !important; }
+        .reminder-item { padding: 10px; margin: 8px 0; border-radius: 4px; }
+        .reminder-belum { background: #fff3e0; border-left: 5px solid #ef6c00; }
+        .reminder-telat { background: #ffebee; border-left: 5px solid #d32f2f; }
+        #akhirBulanAlert { background: #fff3e0; padding: 15px; margin: 15px 0; border: 2px solid #ef6c00; border-radius: 8px; font-weight: bold; text-align: center; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="loginPage" style="display: block;">
+    <h1>Login Kosan Tulip</h1>
+    <form id="loginForm">
+        <label>Username:</label><input type="text" id="username" required><br><br>
+        <label>Password:</label><input type="password" id="password" required><br><br>
+        <button type="submit">Masuk</button>
+    </form>
+</div>
+
+<div class="container" id="homePage">
+    <h1>Kosan Tulip - 40 Kamar</h1>
+    <button id="logoutBtn">Logout</button>
+
+    <div id="akhirBulanAlert">
+        ⚠️ AKHIR BULAN NIH! ⚠️<br>
+        Pastikan semua pembayaran bulan ini sudah dicentang ya Ivanna!<br>
+        Jangan lupa cek reminder untuk yang belum bayar.
+    </div>
+
+    <h2>Tambah Penghuni Baru</h2>
+    <form id="addPenghuniForm">
+        Nama: <input type="text" id="nama" required placeholder="Nama lengkap"><br><br>
+        Kamar: <select id="kamar" required></select><br><br>
+        <button type="submit">Tambah Penghuni</button>
+    </form>
+
+    <h2>Daftar Penghuni & Pembayaran</h2>
+    <table id="daftarTable">
+        <thead>
+            <tr>
+                <th>Kamar</th>
+                <th>Nama Penghuni</th>
+                <th>Harga/Bulan</th>
+                <th>Centang Sudah Bayar</th>
+                <th>Tanggal Bayar</th>
+                <th>Status</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <h2>Reminder (Yang Belum Bayar)</h2>
+    <button id="cekReminderBtn">Tampilkan Reminder</button>
+    <div id="reminderList" style="margin-top:15px;"></div>
+</div>
+
+<script>
+    const KAMAR_LIST = [];
+    for(let i=1;i<=15;i++) KAMAR_LIST.push(`A${i}`);
+    for(let i=1;i<=17;i++) KAMAR_LIST.push(`B${i}`);
+    for(let i=1;i<=8;i++) KAMAR_LIST.push(`C${i}`);
+
+    let data = { penghuni: [] };
+
+    function loadData() { 
+        const saved = localStorage.getItem('kosanTulipData');
+        if (saved) data = JSON.parse(saved); 
+    }
+
+    function saveData() { localStorage.setItem('kosanTulipData', JSON.stringify(data)); }
+
+    // Login
+    document.getElementById('loginForm').addEventListener('submit', e => {
+        e.preventDefault();
+        if (document.getElementById('username').value.trim().toLowerCase() === 'ivanna' && document.getElementById('password').value === 'tulips123') {
+            document.getElementById('loginPage').style.display = 'none';
+            document.getElementById('homePage').classList.add('active');
+            loadData();
+            updateAll();
+            checkAkhirBulan();  // Cek akhir bulan setelah login
+        } else alert('Username / password salah!');
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+        document.getElementById('homePage').classList.remove('active');
+        document.getElementById('loginPage').style.display = 'block';
+    });
+
+    function getHarga(k) { return k.startsWith('C') ? 2000000 : 1500000; }
+
+    function updateKamarOptions() {
+        const sel = document.getElementById('kamar');
+        sel.innerHTML = '<option value="">Pilih Kamar Kosong</option>';
+        const occupied = new Set(data.penghuni.map(p => p.kamar));
+        KAMAR_LIST.forEach(k => {
+            if (!occupied.has(k)) {
+                const opt = document.createElement('option');
+                opt.value = k; opt.textContent = k;
+                sel.appendChild(opt);
+            }
+        });
+    }
+
+    function updateTable() {
+        const tbody = document.getElementById('daftarTable').querySelector('tbody');
+        tbody.innerHTML = '';
+        const today = new Date();
+        const bulan = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}`;
+
+        KAMAR_LIST.forEach(kamar => {
+            const p = data.penghuni.find(ph => ph.kamar === kamar);
+            const tglBayar = p?.pembayaran?.[bulan] || '-';
+            let status = p ? (p.pembayaran[bulan] ? '<span class="status-lunas">LUNAS</span>' : '<span class="status-belum">BELUM</span>') : '-';
+
+            let centang = '-';
+            if (p) {
+                const checked = !!p.pembayaran[bulan];
+                centang = `<input type="checkbox" ${checked ? 'checked' : ''} onchange="centangBayar('${kamar}', this.checked)">`;
+            }
+
+            let aksi = p ? `<button class="btn-hapus" onclick="hapusPenghuni('${kamar}')">Hapus</button>` : '-';
+
+            const row = document.createElement('tr');
+            row.className = kamar.startsWith('A') ? 'kamar-a' : kamar.startsWith('B') ? 'kamar-b' : 'kamar-c';
+            row.innerHTML = `
+                <td>${kamar}</td>
+                <td>${p ? p.nama : 'Kosong'}</td>
+                <td>Rp ${getHarga(kamar).toLocaleString('id-ID')}</td>
+                <td>${centang}</td>
+                <td>${tglBayar}</td>
+                <td>${status}</td>
+                <td>${aksi}</td>
+            `;
+            tbody.appendChild(row);
+        });
+    }
+
+    window.centangBayar = function(kamar, checked) {
+        const p = data.penghuni.find(ph => ph.kamar === kamar);
+        if (!p) return;
+        const bulan = new Date().toISOString().slice(0,7);
+        const tgl = new Date().toLocaleDateString('id-ID');
+
+        if (checked) p.pembayaran[bulan] = tgl;
+        else delete p.pembayaran[bulan];
+
+        saveData();
+        updateTable();
+    };
+
+    window.hapusPenghuni = function(kamar) {
+        const p = data.penghuni.find(ph => ph.kamar === kamar);
+        if (!p) return;
+        if (confirm(`Yakin hapus ${p.nama} di kamar ${kamar}?`)) {
+            data.penghuni = data.penghuni.filter(ph => ph.kamar !== kamar);
+            saveData();
+            updateAll();
+        }
+    };
+
+    document.getElementById('addPenghuniForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const nama = document.getElementById('nama').value.trim();
+        const kamar = document.getElementById('kamar').value;
+        if (nama && kamar) {
+            data.penghuni.push({kamar, nama, pembayaran: {}});
+            saveData();
+            updateAll();
+            e.target.reset();
+        }
+    });
+
+    document.getElementById('cekReminderBtn').addEventListener('click', () => {
+        const list = document.getElementById('reminderList');
+        list.innerHTML = '';
+        const today = new Date();
+        const bulan = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}`;
+        let ada = false;
+
+        data.penghuni.forEach(p => {
+            if (!p.pembayaran[bulan]) {
+                ada = true;
+                list.innerHTML += `<div class="reminder-item reminder-belum">${p.nama} (${p.kamar}) BELUM BAYAR bulan ini</div>`;
+            }
+        });
+
+        if (!ada) list.innerHTML = '<p style="color:green">Semua sudah bayar bulan ini!</p>';
+    });
+
+    // Notifikasi Akhir Bulan
+    function checkAkhirBulan() {
+        const today = new Date();
+        const tanggal = today.getDate();
+
+        if (tanggal >= 28) {
+            // Tampilkan teks peringatan di halaman
+            document.getElementById('akhirBulanAlert').style.display = 'block';
+
+            // Kirim browser notification kalau diizinkan
+            if ("Notification" in window) {
+                Notification.requestPermission().then(permission => {
+                    if (permission === "granted") {
+                        new Notification("Kosan Tulip - Akhir Bulan!", {
+                            body: "Sudah akhir bulan! Pastikan semua pembayaran bulan ini sudah dicentang ya Ivanna.",
+                            icon: "https://img.icons8.com/emoji/96/000000/tulip-emoji.png"  // ikon tulip opsional
+                        });
+                    }
+                });
+            }
+        }
+    }
+
+    function updateAll() {
+        updateKamarOptions();
+        updateTable();
+    }
+
+    updateAll();
+</script>
+</body>
+</html>
